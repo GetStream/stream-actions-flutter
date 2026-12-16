@@ -27,12 +27,13 @@ jobs:
     runs-on:
       group: github-public-amd64
     # Shares sync_labels' group, so it can't remove a "pending" that a review run just added.
+    # It can push a queued review run out of the queue, so it also applies the live approval.
     concurrency:
       group: pr-review-labels-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     timeout-minutes: 5
     steps:
-      - name: 🏷️ Remove Pending
+      - name: 🏷️ Remove Pending, Sync Approved
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -52,7 +53,42 @@ jobs:
               core.info('Removed "pending"');
             } catch (e) {
               if (e.status !== 404) throw e;
-              core.info('"pending" not set, nothing to do');
+              core.info('"pending" not set');
+            }
+
+            // A review run this run replaced in the queue never labelled its verdict, so
+            // set "approved" from the live reviews, as sync_labels does. "ready" stays:
+            // the author added it after those reviews.
+            const author = context.payload.pull_request.user.login;
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner, repo, pull_number: issue_number, per_page: 100,
+            });
+            const latest = new Map();
+            for (const r of reviews) {
+              if (!r.user || r.user.login === author || r.user.type === 'Bot') continue;
+              if (r.state === 'COMMENTED') continue;
+              latest.set(r.user.login, r.state);
+            }
+            const approved = [...latest.values()].includes('APPROVED');
+            const hasApproved = labels.some((l) => l.name === 'approved');
+            if (approved && !hasApproved) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner, repo, name: 'approved', color: '2EA44F', description: 'Approved by a reviewer',
+                });
+              } catch (e) {
+                // 422: the label already exists.
+                if (e.status !== 422) throw e;
+              }
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['approved'] });
+              core.info('Added "approved"');
+            } else if (!approved && hasApproved) {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'approved' });
+                core.info('Removed "approved"');
+              } catch (e) {
+                if (e.status !== 404) throw e;
+              }
             }
 
   sync_labels:
