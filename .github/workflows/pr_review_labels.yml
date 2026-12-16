@@ -5,8 +5,9 @@ name: pr_review_labels
 #   pending  - a reviewer commented or requested changes.
 #   approved - a reviewer approved; dropped on changes requested or when no approval remains.
 # Reviews by the author or bots are ignored. Forks get a read-only token, so aren't labelled.
-# Review runs label from the pull request's live reviews, not the event, so a run GitHub drops
-# from the queue is made up by the next one.
+# Runs for approvals, changes requests and dismissals, and drop_pending, set "approved" from
+# the pull request's live reviews, so a verdict whose run GitHub drops from the queue is made
+# up by the next one.
 #
 # Call on `pull_request_review` (submitted, dismissed) and `pull_request` (opened, labeled,
 # ready_for_review, converted_to_draft), granting contents: read, issues: write, pull-requests: write.
@@ -17,7 +18,7 @@ on:
 jobs:
   # "ready" added by hand: feedback is addressed.
   drop_pending:
-    name: Drop the Pending Label
+    name: Drop Pending, Sync Approved
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.action == 'labeled' && github.event.label.name == 'ready'
@@ -26,8 +27,7 @@ jobs:
       pull-requests: write
     runs-on:
       group: github-public-amd64
-    # Shares sync_labels' group, so it can't remove a "pending" that a review run just added.
-    # It can push a queued review run out of the queue, so it also applies the live approval.
+    # Runs queue instead of overlapping; GitHub keeps one queued run per group.
     concurrency:
       group: pr-review-labels-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -107,9 +107,7 @@ jobs:
         github.event.action == 'opened' ||
         github.event.action == 'ready_for_review' ||
         github.event.action == 'converted_to_draft')
-    # Per job, so unrelated label events never cancel it. Runs queue so they don't
-    # overlap; GitHub keeps one queued run per group and drops older ones, which
-    # the next review run makes up for by reading the live reviews.
+    # Runs queue instead of overlapping; GitHub keeps one queued run per group.
     concurrency:
       group: pr-review-labels-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -235,8 +233,15 @@ jobs:
               return;
             }
 
-            // A review was submitted or dismissed. Label from the live reviews, so this
-            // also applies a verdict whose own run was dropped from the queue.
+            // A comment review asks for changes without a verdict: "ready" -> "pending",
+            // even when someone approved before.
+            if (context.payload.action === 'submitted' && context.payload.review.state === 'commented') {
+              await markPending();
+              return;
+            }
+
+            // An approval, changes request or dismissal. Label from the live reviews, so
+            // this also applies a verdict whose own run was dropped from the queue.
             const { last, activeApproval } = await reviewState();
             if (last === 'CHANGES_REQUESTED') {
               await markPending({ dropApproved: true });
@@ -245,7 +250,6 @@ jobs:
               await removeLabel(READY);
               await removeLabel(PENDING);
             } else {
-              // No verdict stands: only comments, or the verdicts were dismissed.
+              // No verdict stands: the verdicts were dismissed.
               await removeLabel(APPROVED);
-              if (context.payload.action !== 'dismissed') await markPending();
             }
