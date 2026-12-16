@@ -90,8 +90,7 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
 
-      # By repo path: `./` would point at the caller's repo. Pinned to a commit of this
-      # repo, which Dependabot skips; repin it in the same pull request that changes bot-commit.
+      # By repo path: `./` would point at the caller's repo.
       - name: 📤 Commit
         id: commit
         uses: GetStream/stream-actions-flutter/.github/actions/bot-commit@709a0e52d78c71367a44ac2c79d67eb71ae75437 # main
