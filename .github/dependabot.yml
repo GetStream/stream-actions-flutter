@@ -13,6 +13,10 @@ updates:
     # A release must be four days old before it is proposed, so a compromised one has time to be caught.
     cooldown:
       default-days: 4
+    # This repo's own actions, called by commit SHA: any commit to main would look like an
+    # update, so they're repinned by hand when they change.
+    ignore:
+      - dependency-name: "GetStream/stream-actions-flutter*"
     groups:
       all-actions:
         patterns: ["*"]
