@@ -5,6 +5,8 @@ name: pr_review_labels
 #   pending  - a reviewer commented or requested changes.
 #   approved - a reviewer approved; dropped on changes requested or when no approval remains.
 # Reviews by the author or bots are ignored. Forks get a read-only token, so aren't labelled.
+# Review runs label from the pull request's live reviews, not the event, so a run GitHub drops
+# from the queue is made up by the next one.
 #
 # Call on `pull_request_review` (submitted, dismissed) and `pull_request` (opened, labeled,
 # ready_for_review, converted_to_draft), granting contents: read, issues: write, pull-requests: write.
@@ -24,6 +26,10 @@ jobs:
       pull-requests: write
     runs-on:
       group: github-public-amd64
+    # Shares sync_labels' group, so it can't remove a "pending" that a review run just added.
+    concurrency:
+      group: pr-review-labels-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     timeout-minutes: 5
     steps:
       - name: 🏷️ Remove Pending
@@ -61,10 +67,9 @@ jobs:
         github.event.action == 'opened' ||
         github.event.action == 'ready_for_review' ||
         github.event.action == 'converted_to_draft')
-    # Per job, so unrelated label events never cancel it. Runs queue instead of
-    # cancelling: each labels from its own event, so a later review cancelling an
-    # approval's run would lose the "approved" label. GitHub keeps one queued run
-    # per group, so a burst of three or more events can still drop a middle one.
+    # Per job, so unrelated label events never cancel it. Runs queue so they don't
+    # overlap; GitHub keeps one queued run per group and drops older ones, which
+    # the next review run makes up for by reading the live reviews.
     concurrency:
       group: pr-review-labels-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -150,19 +155,22 @@ jobs:
               if (wasApproved) await removeLabel(APPROVED);
             }
 
-            // True when at least one reviewer's latest review is an approval.
-            async function hasActiveApproval() {
+            // The latest verdict of the pull request and whether any reviewer's latest
+            // verdict is an approval. Reviews are listed oldest first.
+            async function reviewState() {
               const reviews = await github.paginate(github.rest.pulls.listReviews, {
                 owner, repo, pull_number: number, per_page: 100,
               });
               const latest = new Map();
+              let last = null;
               for (const r of reviews) {
                 if (!isExternal(r.user)) continue;
                 // A plain comment review does not change the reviewer's verdict.
                 if (r.state === 'COMMENTED') continue;
                 latest.set(r.user.login, r.state);
+                last = r.state;
               }
-              return [...latest.values()].includes('APPROVED');
+              return { last, activeApproval: [...latest.values()].includes('APPROVED') };
             }
 
             if (context.eventName === 'pull_request') {
@@ -187,16 +195,17 @@ jobs:
               return;
             }
 
-            const review = context.payload.review;
-            if (context.payload.action === 'dismissed') {
-              if (!(await hasActiveApproval())) await removeLabel(APPROVED);
-              return;
-            }
-            if (review.state === 'approved') {
+            // A review was submitted or dismissed. Label from the live reviews, so this
+            // also applies a verdict whose own run was dropped from the queue.
+            const { last, activeApproval } = await reviewState();
+            if (last === 'CHANGES_REQUESTED') {
+              await markPending({ dropApproved: true });
+            } else if (last === 'APPROVED' || activeApproval) {
               await addLabel(APPROVED);
               await removeLabel(READY);
               await removeLabel(PENDING);
             } else {
-              // "commented" or "changes_requested"
-              await markPending({ dropApproved: review.state === 'changes_requested' });
+              // No verdict stands: only comments, or the verdicts were dismissed.
+              await removeLabel(APPROVED);
+              if (context.payload.action !== 'dismissed') await markPending();
             }
