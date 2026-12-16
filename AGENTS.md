@@ -14,5 +14,5 @@ For example, after a change to `bot-commit` merges, a follow-up PR repins `bot-c
 To find the references:
 
 ```bash
-grep -rn "GetStream/stream-actions-flutter/.*@" .github
+grep -rn "^ *uses: GetStream/stream-actions-flutter/" .github
 ```
