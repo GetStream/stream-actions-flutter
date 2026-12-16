@@ -90,10 +90,11 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
 
-      # By repo path: `./` would point at the caller's repo.
+      # By repo path: `./` would point at the caller's repo. Pinned to a commit of this
+      # repo, which Dependabot skips; repin it in the same pull request that changes bot-commit.
       - name: 📤 Commit
         id: commit
-        uses: GetStream/stream-actions-flutter/.github/actions/bot-commit@d55783abe0d24e672e767ca020a879e12c8f8c5c # chore/move-shared-workflows, repin to main after merge
+        uses: GetStream/stream-actions-flutter/.github/actions/bot-commit@709a0e52d78c71367a44ac2c79d67eb71ae75437 # main
         with:
           files: ${{ inputs.files }}
           message: ${{ inputs.message }}
