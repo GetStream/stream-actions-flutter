@@ -64,12 +64,16 @@ jobs:
               owner, repo, pull_number: issue_number, per_page: 100,
             });
             const latest = new Map();
+            let last = null;
             for (const r of reviews) {
               if (!r.user || r.user.login === author || r.user.type === 'Bot') continue;
               if (r.state === 'COMMENTED') continue;
               latest.set(r.user.login, r.state);
+              last = r.state;
             }
-            const approved = [...latest.values()].includes('APPROVED');
+            // As in sync_labels: the latest verdict asking for changes outweighs any approval.
+            const approved = last !== 'CHANGES_REQUESTED' &&
+              (last === 'APPROVED' || [...latest.values()].includes('APPROVED'));
             const hasApproved = labels.some((l) => l.name === 'approved');
             if (approved && !hasApproved) {
               try {
