@@ -12,7 +12,7 @@ jobs:
     uses: GetStream/stream-actions-flutter/.github/workflows/<workflow>.yml@<sha>
 ```
 
-Each workflow documents its inputs, required permissions and an example call at the top of its file.
+Each workflow's header says which events to call it on, which permissions to grant, and its inputs.
 
 ## Workflows
 
