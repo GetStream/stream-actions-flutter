@@ -41,6 +41,7 @@ Each action's `description` and header comment say what the job needs, and its i
 | [`flutter-web-deploy`](.github/actions/flutter-web-deploy/action.yml) | Uploads a Flutter web build to flutter.getstream.io. |
 | [`flutter-web-remove`](.github/actions/flutter-web-remove/action.yml) | Removes a pull request's web build from flutter.getstream.io. |
 | [`flutter-web-pr-comment`](.github/actions/flutter-web-pr-comment/action.yml) | Comments the link to a pull request's web build on the pull request. |
+| [`sbom`](.github/actions/sbom/action.yml) | Writes a CycloneDX SBOM for each given pub package: its dependencies and the native libraries its plugins pull in. |
 
 ## Web deploys
 
